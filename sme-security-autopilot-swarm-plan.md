@@ -1,4 +1,4 @@
-# Plan: SME Security Autopilot MVP Swarm Execution (Second Pass)
+# Plan: SME Security Autopilot MVP Swarm Execution (Third Pass)
 
 **Generated**: March 1, 2026
 **Source**: [original-plan.md](/home/soso/pavaza/original-plan.md)
@@ -26,10 +26,13 @@ This second pass reorganizes implementation into strict execution lanes: platfor
 - Keycloak OIDC/service-account admin token flow (`/keycloak/keycloak`)
 - K3s backup and restore workflow (`/k3s-io/docs`)
 - Argo CD sync waves and prune policy (`/argoproj/argo-cd`)
+- GitHub Actions artifact attestations and verification (`/websites/github_en_actions`)
+- Kubernetes NetworkPolicy default-deny ingress/egress semantics (`/websites/kubernetes_io`)
 - Vault transit key rotation for envelope encryption (`/websites/developer_hashicorp_vault`)
 - RabbitMQ delivery-limit and dead-letter policies (`/websites/rabbitmq`)
 - Sigstore cosign keyless signing (`/sigstore/docs`)
 - Syft CycloneDX SBOM output (`/anchore/syft`)
+- OpenTelemetry collector and OTLP exporter patterns (`/websites/opentelemetry_io`)
 - Stripe webhook signature verification (`/stripe/stripe-node`)
 - OCSF extension and event mapping structure (`/ocsf/ocsf-schema`)
 
@@ -37,9 +40,9 @@ This second pass reorganizes implementation into strict execution lanes: platfor
 
 ```text
 T1 -> T7, T9, T10
-T2 -> T2a, T4b, T6, T8, T12, T21, T25, T25a
+T2 -> T2a, T4b, T6, T8, T11, T12, T21, T25, T25a
 T2a -> T8, T16, T16b, T18, T21, T30a, T31
-T3 -> T2a, T5, T5a, T6, T15, T16, T16a, T21, T28a
+T3 -> T2a, T5, T5a, T6, T11, T15, T16, T16a, T21, T28a
 T4 -> T4a, T5, T5a, T9, T10, T16, T17, T18
 T4a -> T4b, T9, T10, T28a
 T4b -> T17, T18, T25a
@@ -47,12 +50,13 @@ T5 -> T11, T13, T22a
 T5a -> T13, T14, T15, T17, T18, T20, T22a, T24, T26
 T6 -> T4b, T15, T16, T18, T20, T20a, T21, T24, T25a, T26
 T7 -> T8, T16b, T27
-T8 -> T25a, T27, T31
+T8 -> T11, T25a, T27, T31
 T9 -> T11, T12, T13, T16, T17, T18, T20, T20a, T21, T25
 T10 -> T17, T19, T25, T26
-T11 -> T12, T13, T19
-T12 -> T13, T20, T24, T25a, T25b
-T13 -> T14, T15, T16, T16a, T19, T21, T25b
+T11 -> T11a, T12, T13, T19
+T12 -> T11a, T13, T20, T24, T25a, T25b
+T13 -> T11a, T14, T15, T16, T16a, T19, T21, T25b
+T11a -> T27, T30b
 T14 -> T19, T20, T22a, T23a, T25b, T27
 T15 -> T17, T22a, T24, T25a, T27
 T16 -> T16a, T16b, T17, T20a, T27
@@ -99,7 +103,7 @@ T30d -> T31
 - **depends_on**: []
 - **location**: `infra/terraform`, `infra/k8s/bootstrap`
 - **description**: Provision network, cluster nodes, ingress, storage classes, and base cluster services for all environments.
-- **validation**: Cluster health green; ingress TLS works; environment promotion namespaces exist.
+- **validation**: Cluster health green; ingress TLS works; internal service-to-service mTLS (TLS 1.3) is enforced with certificate issuance/rotation tests passing; environment promotion namespaces exist.
 - **status**: Not Completed
 - **log**:
 - **files edited/created**:
@@ -171,7 +175,7 @@ T30d -> T31
 - **depends_on**: [T2, T3]
 - **location**: `infra/security/vault`, `apps/api/src/crypto`
 - **description**: Deploy and integrate Vault/KMS abstraction for envelope encryption, key wrapping, and rotation controls.
-- **validation**: Key generation/wrap/unwrap flows pass; transit key rotation test succeeds without data loss.
+- **validation**: Key generation/wrap/unwrap flows pass; transit key rotation test succeeds without data loss; quarterly per-tenant DEK rotation and annual master-key rotation jobs are automated, tested in staging, and auditable.
 - **status**: Not Completed
 - **log**:
 - **files edited/created**:
@@ -213,10 +217,19 @@ T30d -> T31
 - **files edited/created**:
 
 ### T11: Implement Scanner and MCP Adapter Layer
-- **depends_on**: [T9, T5]
+- **depends_on**: [T2, T3, T5, T8, T9]
 - **location**: `services/mcp-gateway`, `services/scanner-workers`
-- **description**: Implement deterministic wrappers for scanners and MCP tool contracts with strict schema validation.
-- **validation**: Adapter contract tests pass; malformed tool outputs fail closed.
+- **description**: Implement deterministic wrappers for scanners and MCP tool contracts with strict schema validation and hardened sandbox runtime profiles.
+- **validation**: Adapter contract tests pass for Nuclei, Nmap, and Trivy with OCSF-normalized output; malformed tool outputs fail closed; scanner pods enforce read-only filesystem, dropped Linux capabilities, no privilege escalation, and NetworkPolicy egress deny to internal cluster ranges and `169.254.169.254` except explicitly authorized targets.
+- **status**: Not Completed
+- **log**:
+- **files edited/created**:
+
+### T11a: Add OWASP ZAP MCP Integration
+- **depends_on**: [T11, T12, T13]
+- **location**: `services/mcp-gateway`, `services/scanner-workers`, `schemas/ocsf`
+- **description**: Add OWASP ZAP DAST MCP adapter with the same policy/sandbox contracts and OCSF normalization.
+- **validation**: ZAP scan outputs normalize to OCSF; policy-engine and approval gates apply identically to other scanners.
 - **status**: Not Completed
 - **log**:
 - **files edited/created**:
@@ -243,7 +256,7 @@ T30d -> T31
 - **depends_on**: [T13, T5a]
 - **location**: `services/detection`, `services/risk`
 - **description**: Convert normalized events into findings/incidents with scoring, enrichment, and severity/risk ranking.
-- **validation**: Risk score regression suite stable across fixture sets and enrichment outages.
+- **validation**: Risk score regression suite stable across fixture sets and enrichment outages; NVD mirror sync freshness <= 24h and EPSS enrichment coverage >= 95% in staging; scoring contract preserves CVSS/EPSS/asset-criticality/exploitability weighting.
 - **status**: Not Completed
 - **log**:
 - **files edited/created**:
@@ -252,7 +265,7 @@ T30d -> T31
 - **depends_on**: [T6, T13, T3, T5a]
 - **location**: `services/evidence-vault`, `apps/api/src/evidence`
 - **description**: Build append-only evidence chain with encrypted payload references, checkpoint signing, and tamper verification.
-- **validation**: Tamper/reorder detection tests pass; chain checkpoints verify successfully; concurrent-writer, sequence-locking, and chain-fork prevention tests pass.
+- **validation**: Tamper/reorder detection tests pass; daily Merkle-root checkpoints are signed with a separate offline-capable key and stored in WORM/Object-Lock storage; chain checkpoints verify successfully; concurrent-writer, sequence-locking, and chain-fork prevention tests pass.
 - **status**: Not Completed
 - **log**:
 - **files edited/created**:
@@ -270,7 +283,7 @@ T30d -> T31
 - **depends_on**: [T16, T13, T3]
 - **location**: `services/policy-engine`, `services/agent-orchestrator`, `tests/security`
 - **description**: Implement runtime defenses for prompt injection (input sanitization, tool-call policy checks, context isolation, response guardrails, and deny-by-default tool execution behavior).
-- **validation**: Prompt-injection defense suite passes with 0 critical bypasses across defined attack scenarios; blocked actions are auditable with reason codes.
+- **validation**: Six-layer prompt-injection defense suite passes with 0 critical bypasses; independent output-monitor classification blocks injection/exfil patterns (including URL-based exfiltration and instruction-following from untrusted data); blocked actions are auditable with reason codes.
 - **status**: Not Completed
 - **log**:
 - **files edited/created**:
@@ -279,7 +292,7 @@ T30d -> T31
 - **depends_on**: [T7, T16, T16a, T2a]
 - **location**: `services/agent-orchestrator`, `tests/evals`, `.github/workflows`
 - **description**: Add pinned model/version policy, scenario-based evaluation harness, quality regression thresholds, and rollback criteria for model/provider changes.
-- **validation**: Evaluation suite passes release threshold on pinned models; prompt-injection/policy-bypass scenarios with reason-code assertions are included; rollback path is tested and documented; model upgrades are blocked on regression failure.
+- **validation**: Evaluation suite passes release threshold on pinned models; adversarial scenarios are explicitly mapped to MITRE ATLAS techniques with coverage reporting; prompt-injection/policy-bypass scenarios with reason-code assertions are included; rollback path is tested and documented; model upgrades are blocked on regression failure.
 - **status**: Not Completed
 - **log**:
 - **files edited/created**:
@@ -288,7 +301,7 @@ T30d -> T31
 - **depends_on**: [T9, T10, T15, T16, T16a, T4, T4b, T5a]
 - **location**: `services/executor`, `apps/api/src/approvals`, `apps/web/src/app/approvals`
 - **description**: Implement propose/approve/reject/execute workflow with immutable action logs and idempotent execution contracts.
-- **validation**: Unauthorized execution attempts fail; replay/race conditions do not duplicate actions; guardrail-blocked proposals never reach executable state; partial-execution compensation and side-effect reconciliation tests pass.
+- **validation**: Unauthorized execution attempts fail; replay/race conditions do not duplicate actions; guardrail-blocked proposals never reach executable state; execution is blocked if approval state, policy snapshot/hash, or evidence-chain verification is unavailable, stale, or unverifiable at execute-time (propose-only mode under dependency outage); partial-execution compensation and side-effect reconciliation tests pass.
 - **status**: Not Completed
 - **log**:
 - **files edited/created**:
@@ -342,7 +355,7 @@ T30d -> T31
 - **depends_on**: [T14, T15, T5, T5a]
 - **location**: `services/compliance`, `apps/api/src/compliance`, `apps/web/src/app/compliance`
 - **description**: Implement core control mappings, assessment states, and evidence-linked compliance reporting.
-- **validation**: Control mapping and evidence-link integrity tests pass for representative scenarios.
+- **validation**: Control mapping and evidence-link integrity tests pass for all 10 NIS2 Article 21(2)(a-j) requirements and CIS Controls v8 IG1 safeguards; compliance outputs include traffic-light status, detailed PDF/JSON reports, and DNSC-ready 24h/72h/1mo incident notification templates.
 - **status**: Not Completed
 - **log**:
 - **files edited/created**:
@@ -351,7 +364,7 @@ T30d -> T31
 - **depends_on**: [T14, T22a]
 - **location**: `services/exports`, `apps/api/src/exports`, `schemas/stix`
 - **description**: Implement core STIX 2.1 exports and incident breach-pack generation for downstream sharing and audits.
-- **validation**: Core export bundles validate against target schemas and preserve evidence linkage for baseline incident/finding artifacts.
+- **validation**: Core STIX/breach-pack exports validate against target schemas and preserve evidence linkage; breach packs include timeline, affected systems, data-category classification, action audit trail, GDPR Article 33 awareness-time field, and NIS2 notification deadline fields.
 - **status**: Not Completed
 - **log**:
 - **files edited/created**:
@@ -429,7 +442,7 @@ T30d -> T31
 - **files edited/created**:
 
 ### T27: Build Integrated QA, Red-Team, and Recovery Harness
-- **depends_on**: [T7, T8, T14, T15, T16, T16a, T16b, T17, T19, T20, T21, T22b, T23b, T24, T25, T25a, T25b, T25c, T26]
+- **depends_on**: [T7, T8, T11a, T14, T15, T16, T16a, T16b, T17, T19, T20, T21, T22b, T23b, T24, T25, T25a, T25b, T25c, T26]
 - **location**: `tests/integration`, `tests/security`, `tests/redteam`, `tests/recovery`
 - **description**: Build integrated verification for core flows, adversarial prompt testing, restore drills, launch-critical exports/compliance/billing checks, and policy bypass attempts.
 - **validation**: Release-candidate run must pass 100% of non-flaky critical-path tests and >=95% of non-critical suites, with a frozen flake allowlist, 0 open critical-severity security findings, 100% restore drill success for declared recovery scope, onboarding-to-first-finding is included as a critical-path test, validation confirms deleted data is not resurrected after restore, sustained load/soak tests meet SLO error-budget and queue-backlog bounds, and emergency external credential-rotation drill passes with verified fail-closed behavior.
@@ -437,11 +450,11 @@ T30d -> T31
 - **log**:
 - **files edited/created**:
 
-### T28a: Draft Operational Runbooks (Early)
+### T28a: Complete and Review Required Pre-Beta Runbooks
 - **depends_on**: [T3, T4a]
 - **location**: `docs/runbooks`
-- **description**: Draft early versions of onboarding, connector, retention/deletion, collector, and incident-response runbooks to support pre-beta feedback.
-- **validation**: Draft runbooks exist for all six required domains (onboarding, connectors, retention/deletion, collector operations, incident response, and recovery/restore), each has named owner/reviewer approval, and at least one pre-beta tabletop rehearsal is completed before any beta tenant admission.
+- **description**: Complete and review pre-beta operational runbooks for onboarding, collector operations, data retention/deletion, incident response, connector troubleshooting, and platform-compromise security incidents.
+- **validation**: Runbooks are written and reviewer-approved for onboarding, collector operations, data retention/deletion, incident response (NIST SP 800-61r3), connector troubleshooting, and security incident response for platform compromise (escalation matrix, communication templates, evidence preservation) before any beta tenant admission.
 - **status**: Not Completed
 - **log**:
 - **files edited/created**:
@@ -468,13 +481,13 @@ T30d -> T31
 - **depends_on**: [T19, T17, T21, T2a, T16a, T16b, T23a, T28a, T20, T25, T20a]
 - **location**: `docs/beta`, `apps/api/src/telemetry/product`, `apps/web/src/app/feedback`
 - **description**: Run early closed product beta operations, measure activation/remediation outcomes, and harden workflows based on real usage before full release-candidate gating.
-- **validation**: Activation rate >= 60% within 7 days, median time-to-approved-action <= 36h, and top beta issues are triaged with owners and due dates; until T24/T22b are complete, an automated tenant-admission policy enforces synthetic/anonymized-only data for T30a.
+- **validation**: Activation rate >= 60% within 7 days, median time-to-approved-action <= 36h, and top beta issues are triaged with owners and due dates; pre-beta platform self-audit using Nuclei/Nmap/Trivy has 0 open Critical/High findings; beta tenant admission is blocked unless T28a review approvals are present; until T25c is complete, an automated tenant-admission policy enforces synthetic/anonymized-only data for T30a.
 - **status**: Not Completed
 - **log**:
 - **files edited/created**:
 
 ### T30b: Execute Release-Candidate Beta Validation
-- **depends_on**: [T30a, T27, T29, T23b]
+- **depends_on**: [T30a, T11a, T27, T29, T23b]
 - **location**: `docs/beta`, `apps/api/src/telemetry/product`, `apps/web/src/app/feedback`
 - **description**: Run release-candidate beta validation after full QA/runbook gates to confirm production readiness under real tenant behavior.
 - **validation**: Activation rate >= 70% within 7 days, median time-to-approved-action <= 24h, and no unresolved P1 defects older than 7 days during RC beta window.
@@ -486,7 +499,7 @@ T30d -> T31
 - **depends_on**: [T27, T30b]
 - **location**: `docs/security/pentest`, `docs/launch/security-signoff`
 - **description**: Run an external independent pentest on the release-candidate environment, triage findings, and close issues before launch (only non-High residual risk may be formally accepted).
-- **validation**: Independent pentest report is delivered for the launch candidate; all Critical/High findings are remediated and retested, or blocked from launch until closed.
+- **validation**: Independent pentest report is delivered for the exact release-candidate SHA/image digests; all Critical/High findings are remediated and retested, or blocked from launch until closed; post-pentest code/config drift requires re-test or scoped differential retest with security sign-off.
 - **status**: Not Completed
 - **log**:
 - **files edited/created**:
@@ -504,7 +517,7 @@ T30d -> T31
 - **depends_on**: [T8, T2a, T16a, T16b, T20, T20a, T22b, T23b, T25, T25a, T25b, T25c, T26, T27, T29, T30b, T30c, T30d]
 - **location**: `docs/launch`, `infra/k8s/production`, `.github/workflows/release`
 - **description**: Finalize launch checklist, go-live gates, rollback path, on-call readiness, and production release execution.
-- **validation**: Go-live rehearsal achieves 100% rollback success, P1 MTTR runbook drill <= 60 minutes, launch-gate QA artifacts are tied to the exact release-candidate SHA/tag, runtime admission policy verifies signed/attested images, post-restore legal-hold/deletion-attestation checks pass before tenant re-access, sustained peak-load/soak tests pass with queue backlog and provider rate-limit behavior within SLO error-budget thresholds, emergency external credential-rotation drill is successful, primary/secondary on-call rotation is staffed for the first 30 days, paging drill succeeds across all escalation paths, incident-communications dry-run completes with approved templates, and sign-off occurs with zero open P1 defects and zero open High+ security/compliance findings.
+- **validation**: Go-live rehearsal achieves 100% rollback success, P1 MTTR runbook drill <= 60 minutes, launch-gate QA artifacts are tied to the exact release-candidate SHA/tag, runtime admission policy verifies signed/attested images, post-restore legal-hold/deletion-attestation checks pass before tenant re-access, sustained peak-load/soak tests pass with queue backlog and provider rate-limit behavior within SLO error-budget thresholds, emergency external credential-rotation drill is successful, primary/secondary on-call rotation is staffed for the first 30 days, paging drill succeeds across all escalation paths, incident-communications dry-run completes with approved templates, release workflow hard-fails if any required gate artifact is missing/stale/unreachable, break-glass override requires dual approval with immutable audit trail and short TTL and is explicitly prohibited for security/compliance/recovery gates or while any P0/P1 defect or High+ security/compliance finding is open, mandatory post-incident review is recorded for any break-glass use, and sign-off occurs with zero open P0/P1 defects and zero open High+ security/compliance findings.
 - **status**: Not Completed
 - **log**:
 - **files edited/created**:
@@ -520,7 +533,7 @@ T30d -> T31
 | 5 | T11, T18, T25 | Scanner, connector, and baseline observability prerequisites complete |
 | 6 | T12 | Queue-orchestration prerequisites complete |
 | 7 | T13 | Ingestion prerequisites complete |
-| 8 | T14, T15, T16, T21 | Detection/evidence/agent and collector prerequisites complete |
+| 8 | T11a, T14, T15, T16, T21 | Scanner expansion, detection/evidence/agent, and collector prerequisites complete |
 | 9 | T16a, T19, T20a, T22a | Prompt hardening, onboarding, guardrails, and core compliance prerequisites complete |
 | 10 | T16b, T17, T23a, T25a | Model eval/rollback, governed executor, core exports, and core recovery prerequisites complete |
 | 11 | T20 | Scheduling-notifications prerequisites complete |
