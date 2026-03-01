@@ -1,319 +1,450 @@
-# Plan: SME Security Autopilot MVP Swarm Execution
+# Plan: SME Security Autopilot MVP Swarm Execution (Second Pass)
 
 **Generated**: March 1, 2026
 **Source**: [original-plan.md](/home/soso/pavaza/original-plan.md)
 
 ## Overview
-This plan converts the 24-week implementation strategy in `original-plan.md` into dependency-aware, atomic tasks optimized for parallel multi-agent execution. It assumes a greenfield monorepo and preserves the original architecture constraints: policy-first agent execution, tenant isolation, cryptographic evidence integrity, and NIS2 compliance readiness.
+This second pass reorganizes implementation into strict execution lanes: platform bootstrap, security invariants, schema and isolation foundations, ingestion/detection core, governed actioning, compliance evidence, and launch operations. It is optimized for parallel agents while keeping high-risk controls on the critical path.
 
 ## Assumptions
-- No production code exists yet in this repository.
-- Delivery target remains MVP in ~24 weeks with 2 developers plus coding agents.
-- Infrastructure stays EU-hosted (Hetzner + k3s), with optional hybrid collector deployment at customer side.
-- Security-critical actions remain deterministic and human-approval gated.
+- Repository remains greenfield for implementation code.
+- MVP target remains 24 weeks with two engineers plus coding agents.
+- EU hosting and data-control requirements remain mandatory.
+- Approval-gated remediation and policy-first execution are hard constraints.
 
 ## Prerequisites
-- Access: Hetzner Cloud account, domain/DNS, container registry, Microsoft 365 developer tenant.
-- Credentials: Anthropic/OpenAI API keys, SMTP provider, Stripe test account, optional Vault/KMS.
-- Toolchain: Docker, k3s, kubectl, Helm, GitHub Actions, Argo CD, PostgreSQL 16, Redis 7, RabbitMQ 3.x.
-- Team standards: branching policy, codeowners, security review checklist, release checklist.
+- Hetzner Cloud account and DNS domain control.
+- Container registry and GitHub Actions permissions.
+- Anthropic/OpenAI API keys, Stripe test account, SMTP provider.
+- Access to Keycloak and Vault deployment credentials.
+- Test Microsoft 365 tenant for connector validation.
 
 ## Documentation Baseline (Context7, March 1, 2026)
-- FastAPI lifespan/resource lifecycle patterns (`/fastapi/fastapi`)
-- Next.js App Router Server Action security + origin controls (`/vercel/next.js`)
-- Keycloak realm/client/service-account administration (`/keycloak/keycloak`)
-- K3s etcd snapshot/restore operations (`/k3s-io/docs`)
-- Argo CD sync waves + pre-sync hooks (`/argoproj/argo-cd`)
-- OpenTelemetry Collector OTLP pipeline patterns (`/websites/opentelemetry_io`)
-- Prometheus rule structure for recording/alerting (`/prometheus/docs`)
-- Loki retention and per-tenant overrides (`/grafana/loki`)
-- PostgreSQL 16 row-level security policy constraints (`/websites/postgresql_16`)
-- Syft CycloneDX SBOM generation (`/anchore/syft`)
-- Sigstore Cosign keyless CI signing/verification (`/sigstore/docs`)
-- OCSF schema + extension structure (`/ocsf/ocsf-schema`)
+- FastAPI lifespan patterns (`/fastapi/fastapi`)
+- Next.js Server Actions security and allowed origins (`/vercel/next.js`)
+- PostgreSQL 16 row-level security (`/websites/postgresql_16`)
+- Keycloak OIDC/service-account admin token flow (`/keycloak/keycloak`)
+- K3s backup and restore workflow (`/k3s-io/docs`)
+- Argo CD sync waves and prune policy (`/argoproj/argo-cd`)
+- Vault transit key rotation for envelope encryption (`/websites/developer_hashicorp_vault`)
+- RabbitMQ delivery-limit and dead-letter policies (`/websites/rabbitmq`)
+- Sigstore cosign keyless signing (`/sigstore/docs`)
+- Syft CycloneDX SBOM output (`/anchore/syft`)
+- Stripe webhook signature verification (`/stripe/stripe-node`)
+- OCSF extension and event mapping structure (`/ocsf/ocsf-schema`)
 
 ## Dependency Graph
 
 ```text
-T1 -> T5, T6a, T8, T9
-T2 -> T6b, T7, T19
-T3 -> T5, T8, T9, T13, T16, T17
-T4 -> T13, T14, T19, T22a
-T5 -> T11, T12, T14, T15, T18, T20a
-T6a -> T6b, T21
-T6b -> T21, T25
-T7 -> T21, T25
-T8 -> T10, T11, T13, T16, T17, T18, T19
-T9 -> T16, T17, T24
-T10 -> T11, T16, T18, T21
-T11 -> T12, T13, T14, T15, T16, T19
-T12 -> T20, T21
-T13 -> T17, T21
-T14 -> T15, T17, T20a, T21
-T15 -> T20, T20a, T22
-T16 -> T22a, T23, T24
-T17 -> T21, T23, T24
-T18 -> T24
-T19 -> T21, T22a, T23
-T20 -> T25
-T20a -> T21, T22
-T21 -> T22, T23
-T22a -> T22
-T22 -> T23, T25
-T23 -> T25
-T24 -> T25
+T1 -> T7, T9, T10
+T2 -> T2a, T4a, T6, T8, T12, T21, T25, T25a
+T3 -> T2a, T5, T5a, T6, T15, T16, T16a, T21, T28a
+T4 -> T4a, T5, T5a, T9, T10, T16, T17, T18
+T2a -> T21, T30, T31
+T5 -> T11, T13, T22a
+T5a -> T13, T14, T15, T17, T18, T20, T22a, T24, T26
+T6 -> T4a, T15, T16, T18, T20, T21, T24, T25a, T26
+T7 -> T8, T16b, T27
+T4a -> T9, T10, T17, T18, T28a
+T8 -> T25a, T27, T31
+T9 -> T11, T12, T13, T16, T17, T18, T20, T21, T25
+T10 -> T17, T19, T25, T26
+T11 -> T12, T13, T19
+T12 -> T13, T20, T24, T25a, T25b
+T13 -> T14, T15, T16, T16a, T19, T21, T25b
+T14 -> T19, T20, T22a, T23, T25b, T27
+T15 -> T17, T22a, T24, T25a, T27
+T16 -> T16a, T16b, T17, T27
+T16a -> T16b, T17, T25b, T27, T30, T31
+T16b -> T27, T30, T31
+T17 -> T20, T25b, T26, T27, T30
+T18 -> T19
+T19 -> T26, T27, T30
+T20 -> T24, T25b, T26, T27, T31
+T21 -> T25b, T27, T28, T30
+T22a -> T22b, T23, T24
+T23 -> T25b, T27, T31
+T24 -> T22b, T23, T25c, T27, T28
+T25 -> T25b, T27, T31
+T25a -> T25c, T27, T31
+T25b -> T27, T31
+T26 -> T25b, T25c, T27, T31
+T22b -> T25b, T25c, T27, T28, T31
+T25c -> T27, T28, T31
+T28a -> T28
+T27 -> T29, T30, T31
+T28 -> T29
+T29 -> T30, T31
+T30 -> T31
 ```
 
 ## Tasks
 
-### T1: Initialize Monorepo and Engineering Guardrails
+### T1: Initialize Monorepo and Engineering Baseline
 - **depends_on**: []
-- **location**: `apps/api`, `apps/web`, `services/*`, `infra/*`, `docs/*`, `.github/*`
-- **description**: Create the baseline monorepo structure, language/runtime toolchains, lint/test conventions, CODEOWNERS, commit hooks, and shared config to allow safe multi-agent parallel execution.
-- **validation**: Fresh clone setup succeeds; `make test` and `make lint` run against stub services; branch protections and CODEOWNERS enforced.
+- **location**: `apps/*`, `services/*`, `infra/*`, `docs/*`, `.github/*`
+- **description**: Create monorepo structure, shared build tooling, lint/test conventions, branch rules, CODEOWNERS, and agent-safe contribution guardrails.
+- **validation**: Fresh clone bootstrap succeeds; baseline lint/test targets pass; branch protections and ownership rules are active.
 - **status**: Not Completed
 - **log**:
 - **files edited/created**:
 
-### T2: Provision Core Platform Infrastructure (Hetzner + k3s)
+### T2: Provision Hetzner + k3s Control Plane
 - **depends_on**: []
-- **location**: `infra/terraform`, `infra/k8s/bootstrap`, `infra/k8s/networking`
-- **description**: Provision VPC, cluster nodes, storage, ingress, cert-manager, secrets bootstrap, and backup jobs aligned to k3s HA + etcd snapshot guidance.
-- **validation**: k3s cluster health green; ingress + TLS functional; scheduled etcd snapshots tested with restore drill; backup/restore drill defined for Postgres, RabbitMQ, Redis, and evidence object storage.
+- **location**: `infra/terraform`, `infra/k8s/bootstrap`
+- **description**: Provision network, cluster nodes, ingress, storage classes, and base cluster services for all environments.
+- **validation**: Cluster health green; ingress TLS works; environment promotion namespaces exist.
 - **status**: Not Completed
 - **log**:
 - **files edited/created**:
 
-### T3: Define Tenant/Auth Domain Model and Access Contracts
+### T2a: Implement EU Data Residency and Egress Controls
+- **depends_on**: [T2, T3]
+- **location**: `infra/networking`, `infra/policies`, `docs/compliance/residency`
+- **description**: Enforce EU-only data residency and egress controls (network policies, region-constrained services/storage, and provider egress restrictions) with auditable evidence.
+- **validation**: Residency and egress policy tests pass in staging; audit artifacts prove EU data-path enforcement for all in-scope services.
+- **status**: Not Completed
+- **log**:
+- **files edited/created**:
+
+### T3: Define Security Invariants and Threat Model
+- **depends_on**: []
+- **location**: `docs/security`, `docs/threat-model`
+- **description**: Define non-bypassable controls for tenant isolation, tool execution, approval gates, prompt-injection defenses, and incident classes.
+- **validation**: Security invariants checklist approved; every state-changing flow maps to a deterministic guard.
+- **status**: Not Completed
+- **log**:
+- **files edited/created**:
+
+### T4: Define Tenancy and IAM Contracts
 - **depends_on**: []
 - **location**: `docs/architecture`, `apps/api/src/auth`, `apps/api/src/tenancy`
-- **description**: Freeze tenant boundaries, RBAC matrix, Keycloak realm/client model, token claims contract, and per-request tenant context propagation.
-- **validation**: Auth design doc signed off; integration tests show token->tenant->role mapping works for all actor types.
+- **description**: Freeze tenant context propagation, role matrix, Keycloak realm/client conventions, and token claims contract.
+- **validation**: Role/tenant matrix tested with representative user/service tokens.
 - **status**: Not Completed
 - **log**:
 - **files edited/created**:
 
-### T4: Establish Security Control Baseline and Threat Model
-- **depends_on**: []
-- **location**: `docs/security`, `docs/compliance`, `docs/threat-model`
-- **description**: Author security invariants, prompt-injection defense requirements, MITRE ATLAS threat model, incident severity matrix, and mandatory approval gates.
-- **validation**: Security checklist published; architecture review confirms all state-changing paths have deterministic enforcement points.
+### T4a: Implement IAM Runtime Provisioning and Access Flows
+- **depends_on**: [T2, T4, T6]
+- **location**: `infra/iam/keycloak`, `apps/api/src/auth`, `apps/web/src/lib/auth`
+- **description**: Implement Keycloak runtime provisioning (realms, clients, roles, service accounts), auth bootstrap, and operational IAM integration used by API/web/approval/connector flows.
+- **validation**: End-to-end login/token issuance and service-account flows pass; role/permission enforcement is validated for user and service identities.
 - **status**: Not Completed
 - **log**:
 - **files edited/created**:
 
-### T5: Implement Data Layer (PostgreSQL 16 + RLS + Envelope Encryption)
-- **depends_on**: [T1, T3]
-- **location**: `apps/api/src/db`, `apps/api/migrations`, `apps/api/src/crypto`
-- **description**: Implement schema/migrations from plan (`tenants`, `assets`, `scans`, `findings`, `evidence_vault`, `action_approvals`, etc.), enforce RLS policies, and wire DEK wrapping/unwrapping via Vault/KMS abstraction.
-- **validation**: Migration pipeline passes; tenant-isolation tests block cross-tenant reads/writes; encryption/decryption integration tests pass; KMS outage and DEK rotation/rewrap failure scenarios are covered by negative tests.
+### T5: Define Canonical Security Data Contracts (OCSF + Export Semantics)
+- **depends_on**: [T3, T4]
+- **location**: `schemas/ocsf`, `schemas/internal`, `docs/data-contracts`
+- **description**: Establish canonical event/finding contracts, OCSF mapping policy, and export field contracts used by downstream compliance and TI features.
+- **validation**: Contract test fixtures approved for scanner outputs, findings, and export payloads.
 - **status**: Not Completed
 - **log**:
 - **files edited/created**:
 
-### T6a: Implement CI Quality and Supply-Chain Gates
+### T5a: Implement Database Schema, Migrations, and RLS Isolation
+- **depends_on**: [T3, T4]
+- **location**: `apps/api/migrations`, `apps/api/src/db`, `apps/api/tests/tenancy`
+- **description**: Implement PostgreSQL schema from the roadmap, enable tenant-scoped RLS policies, and add isolation regression tests.
+- **validation**: Migration pipeline passes from empty DB; cross-tenant access tests fail closed for read/write paths.
+- **status**: Not Completed
+- **log**:
+- **files edited/created**:
+
+### T6: Implement Secrets and Key Management Foundation
+- **depends_on**: [T2, T3]
+- **location**: `infra/security/vault`, `apps/api/src/crypto`
+- **description**: Deploy and integrate Vault/KMS abstraction for envelope encryption, key wrapping, and rotation controls.
+- **validation**: Key generation/wrap/unwrap flows pass; transit key rotation test succeeds without data loss.
+- **status**: Not Completed
+- **log**:
+- **files edited/created**:
+
+### T7: Implement CI Quality and Supply-Chain Gates
 - **depends_on**: [T1]
-- **location**: `.github/workflows`, `scripts/release`, `scripts/security`
-- **description**: Add CI checks (lint/test/SAST), SBOM generation (Syft), image signing/verification (Cosign), dependency/license policy checks, and build attestation artifacts.
-- **validation**: CI produces SBOM + attestations for every build; failing policy gates block merges; signature verification is mandatory in CI.
+- **location**: `.github/workflows`, `scripts/ci`, `scripts/security`
+- **description**: Add mandatory lint/test/security gates, SBOM generation, image signing, signature verification, and merge blocking policy.
+- **validation**: Every build emits SBOM and signed image artifacts; policy violations block merge.
 - **status**: Not Completed
 - **log**:
 - **files edited/created**:
 
-### T6b: Implement GitOps CD and Controlled Promotion
-- **depends_on**: [T2, T6a]
-- **location**: `infra/argocd`, `infra/k8s/apps`, `.github/workflows/deploy*`
-- **description**: Configure Argo CD apps/projects, environment promotion rules, sync wave ordering, rollback hooks, and drift detection.
-- **validation**: Git commit -> staged deploy path works; sync/health checks gate prod promotion; rollback succeeds in rehearsal.
+### T8: Implement GitOps CD and Deployment Policy
+- **depends_on**: [T2, T7]
+- **location**: `infra/argocd`, `infra/k8s/apps`
+- **description**: Configure Argo CD apps/projects, sync-wave ordering, prune strategy, rollback hooks, and promotion constraints.
+- **validation**: Staged deployment and rollback drill pass with sync-wave ordering respected; admission policy enforcement for signed/attested images is validated at deploy time.
 - **status**: Not Completed
 - **log**:
 - **files edited/created**:
 
-### T7: Deploy Observability Foundation (OTel, Prometheus, Grafana, Loki)
-- **depends_on**: [T2]
-- **location**: `infra/observability`, `apps/api/src/observability`, `apps/web/src/telemetry`
-- **description**: Instrument traces/metrics/logs, deploy collector + storage, define dashboard and alert rule packs, and configure retention with tenant-aware boundaries.
-- **validation**: End-to-end trace from API request to queue worker visible; SLO alerts trigger in test scenarios; log retention policies enforced.
+### T9: Build API Platform Skeleton
+- **depends_on**: [T1, T4, T4a]
+- **location**: `apps/api/src`, `apps/api/tests/contract`
+- **description**: Build core FastAPI service shell with lifecycle management, request validation, error contracts, and idempotency middleware.
+- **validation**: OpenAPI contracts generated and contract tests pass.
 - **status**: Not Completed
 - **log**:
 - **files edited/created**:
 
-### T8: Implement API Platform Skeleton (FastAPI Services + Contracts)
-- **depends_on**: [T1, T3]
-- **location**: `apps/api/src`, `apps/api/tests/contract`, `docs/api`
-- **description**: Build service boundaries, request validation, dependency wiring, lifespan startup logic, shared error model, idempotency middleware, and versioned API contracts.
-- **validation**: OpenAPI contract generated; contract tests pass; startup/shutdown lifecycle hooks verified.
+### T10: Build Web Platform Skeleton
+- **depends_on**: [T1, T4, T4a]
+- **location**: `apps/web/src`
+- **description**: Build authenticated app shell, role-aware routing, and secure server-action baseline with explicit authorization checks.
+- **validation**: AuthN/AuthZ gate tests pass for protected routes and server actions.
 - **status**: Not Completed
 - **log**:
 - **files edited/created**:
 
-### T9: Build Frontend Foundation (Next.js 15 + Design System)
-- **depends_on**: [T1, T3]
-- **location**: `apps/web/src/app`, `apps/web/src/components`, `apps/web/src/lib/auth`
-- **description**: Create application shell, secure session flow, role-aware navigation, baseline UI kit, and accessibility + responsive patterns for operator workflows.
-- **validation**: Authenticated/unauthenticated route guards work; Lighthouse and accessibility baselines meet target thresholds.
+### T11: Implement Scanner and MCP Adapter Layer
+- **depends_on**: [T9, T5]
+- **location**: `services/mcp-gateway`, `services/scanner-workers`
+- **description**: Implement deterministic wrappers for scanners and MCP tool contracts with strict schema validation.
+- **validation**: Adapter contract tests pass; malformed tool outputs fail closed.
 - **status**: Not Completed
 - **log**:
 - **files edited/created**:
 
-### T10: Implement Scanner/MCP Integration Foundation
-- **depends_on**: [T8]
-- **location**: `services/mcp-gateway`, `services/scanner-workers`, `docs/integrations`
-- **description**: Stand up deterministic wrappers around scanning tools (Nuclei/Nmap/Trivy/etc.), define tool schemas, sandboxing, retries, and signed raw-output artifact capture.
-- **validation**: Tool wrappers pass contract tests; malformed tool outputs are rejected; timeout/resource-limit handling is validated; sandbox-escape negative tests fail closed; baseline scans execute with reproducible results.
+### T12: Implement Queue and Worker Orchestration
+- **depends_on**: [T2, T9, T11]
+- **location**: `services/queue`, `services/workers`, `infra/k8s/queues`
+- **description**: Add RabbitMQ-backed job orchestration with retries, dead-letter routing, and workload partitioning.
+- **validation**: Retry/DLQ behavior works under fault injection; no silent job drops.
 - **status**: Not Completed
 - **log**:
 - **files edited/created**:
 
-### T11: Build Ingestion and OCSF Normalization Pipeline
-- **depends_on**: [T5, T8, T10]
-- **location**: `services/ingestion`, `services/normalizer`, `schemas/ocsf`
-- **description**: Implement event ingestion, parser adapters, PII redaction, OCSF mapping, deduplication keys, and durable queue-based processing.
-- **validation**: Golden fixtures map scanner outputs to valid OCSF events; PII redaction test suite blocks sensitive fields before downstream use; DLQ and poison-message handling tests pass.
+### T13: Build Ingestion, Normalization, and Data Minimization Pipeline
+- **depends_on**: [T9, T11, T12, T5, T5a]
+- **location**: `services/ingestion`, `services/normalizer`
+- **description**: Build ingestion flow with normalization to canonical schema, PII minimization/redaction, and dedupe logic before model exposure.
+- **validation**: Golden fixtures map correctly; PII leak tests fail builds if minimization is bypassed.
 - **status**: Not Completed
 - **log**:
 - **files edited/created**:
 
-### T12: Implement Detection and Risk Scoring Engine
-- **depends_on**: [T11, T5]
-- **location**: `services/detection`, `services/risk`, `apps/api/src/findings`
-- **description**: Convert normalized events into findings/incidents with severity, CVE enrichment, EPSS integration, and risk priority scoring.
-- **validation**: Deterministic scoring tests pass; regression suite confirms stable ranking across fixture sets; enrichment timeout/backoff behavior is validated for external feed outages.
+### T14: Implement Detection, Enrichment, and Risk Prioritization
+- **depends_on**: [T13, T5a]
+- **location**: `services/detection`, `services/risk`
+- **description**: Convert normalized events into findings/incidents with scoring, enrichment, and severity/risk ranking.
+- **validation**: Risk score regression suite stable across fixture sets and enrichment outages.
 - **status**: Not Completed
 - **log**:
 - **files edited/created**:
 
-### T13: Implement Policy-First Agent Orchestrator
-- **depends_on**: [T8, T11, T3, T4]
-- **location**: `services/agent-orchestrator`, `services/policy-engine`, `services/action-proposer`
-- **description**: Implement planner/retriever/summarizer/action-proposer pipeline with strict schema validation, allowlists, RBAC checks, data-minimization enforcement before every LLM call, and model routing with budget controls.
-- **validation**: Policy tests prove disallowed tool/action requests are blocked; model routing tests enforce cost tiers and fallback behavior; blocking tests confirm no raw/PII payload reaches model adapters.
+### T15: Implement Evidence Vault and Hash Chain
+- **depends_on**: [T6, T13, T3, T5a]
+- **location**: `services/evidence-vault`, `apps/api/src/evidence`
+- **description**: Build append-only evidence chain with encrypted payload references, checkpoint signing, and tamper verification.
+- **validation**: Tamper/reorder detection tests pass; chain checkpoints verify successfully; concurrent-writer, sequence-locking, and chain-fork prevention tests pass.
 - **status**: Not Completed
 - **log**:
 - **files edited/created**:
 
-### T14: Implement Hash-Chained Evidence Vault
-- **depends_on**: [T5, T11, T4]
-- **location**: `services/evidence-vault`, `apps/api/src/evidence`, `docs/evidence`
-- **description**: Build append-only hash-chain ledger, encrypted payload storage linkage, daily checkpoint signing workflow, and tamper-verification endpoints.
-- **validation**: Chain verification detects mutation/reordering; signed checkpoint verification passes; restore/rebuild procedure documented; concurrent write ordering and canonical-hash tests pass.
+### T16: Implement Policy-First Agent Orchestrator
+- **depends_on**: [T9, T13, T3, T4, T6]
+- **location**: `services/agent-orchestrator`, `services/policy-engine`
+- **description**: Implement planner/retriever/summarizer/action-proposer pipeline with strict policy validation and model routing budgets.
+- **validation**: Unauthorized tool/action proposals are rejected; model budget guardrails enforced; service startup fails closed when required model/provider secrets are missing or invalid.
 - **status**: Not Completed
 - **log**:
 - **files edited/created**:
 
-### T15: Implement NIS2 Compliance Engine and Control Mapping
-- **depends_on**: [T11, T14, T5]
+### T16a: Implement Runtime Prompt-Injection and Output Guardrails
+- **depends_on**: [T16, T13, T3]
+- **location**: `services/policy-engine`, `services/agent-orchestrator`, `tests/security`
+- **description**: Implement runtime defenses for prompt injection (input sanitization, tool-call policy checks, context isolation, response guardrails, and deny-by-default tool execution behavior).
+- **validation**: Prompt-injection defense suite passes with 0 critical bypasses across defined attack scenarios; blocked actions are auditable with reason codes.
+- **status**: Not Completed
+- **log**:
+- **files edited/created**:
+
+### T16b: Implement Model Pinning, Evaluation, and Rollback Gates
+- **depends_on**: [T7, T16, T16a]
+- **location**: `services/agent-orchestrator`, `tests/evals`, `.github/workflows`
+- **description**: Add pinned model/version policy, scenario-based evaluation harness, quality regression thresholds, and rollback criteria for model/provider changes.
+- **validation**: Evaluation suite passes release threshold on pinned models; prompt-injection/policy-bypass scenarios with reason-code assertions are included; rollback path is tested and documented; model upgrades are blocked on regression failure.
+- **status**: Not Completed
+- **log**:
+- **files edited/created**:
+
+### T17: Implement Approval-Gated Executor Workflow
+- **depends_on**: [T9, T10, T15, T16, T16a, T4, T4a, T5a]
+- **location**: `services/executor`, `apps/api/src/approvals`, `apps/web/src/app/approvals`
+- **description**: Implement propose/approve/reject/execute workflow with immutable action logs and idempotent execution contracts.
+- **validation**: Unauthorized execution attempts fail; replay/race conditions do not duplicate actions; guardrail-blocked proposals never reach executable state.
+- **status**: Not Completed
+- **log**:
+- **files edited/created**:
+
+### T18: Implement Identity Connector Framework (M365 First)
+- **depends_on**: [T9, T4, T4a, T6, T5a]
+- **location**: `services/connectors/m365`, `apps/api/src/connectors`
+- **description**: Implement connector framework with token lifecycle management, permission scope checks, and connector health states.
+- **validation**: Consent and scope validation tests pass; revoked credentials degrade safely; connector tokens are encrypted at rest; refresh-token rotation race, API quota exhaustion, incremental-sync cursor corruption, and mid-run consent revocation rollback tests pass.
+- **status**: Not Completed
+- **log**:
+- **files edited/created**:
+
+### T19: Build Customer Onboarding to First Scan
+- **depends_on**: [T10, T18, T13, T11, T14]
+- **location**: `apps/web/src/app/onboarding`, `apps/api/src/onboarding`
+- **description**: Build end-to-end onboarding wizard from tenant setup to first successful scan and first finding visibility.
+- **validation**: In staging test tenants, at least 90% complete onboarding to first finding in 30 minutes or less; all failures return categorized remediation guidance.
+- **status**: Not Completed
+- **log**:
+- **files edited/created**:
+
+### T20: Implement Scheduling and Notification Services
+- **depends_on**: [T9, T12, T14, T17, T6, T5a]
+- **location**: `services/scheduler`, `services/notifier`
+- **description**: Add recurring scans, queue prioritization, and alerting workflows for findings and approvals.
+- **validation**: Schedule reliability and alert latency meet target SLAs in staging; approval-notification contracts pass end-to-end tests; DST/time-zone rollover, clock-skew, missed-run catch-up, duplicate-trigger suppression, and provider 429/backoff tests pass; service startup fails closed if notification/provider secrets are missing or invalid.
+- **status**: Not Completed
+- **log**:
+- **files edited/created**:
+
+### T21: Build Hybrid Collector (Customer-Side Data Plane)
+- **depends_on**: [T2, T2a, T9, T13, T3, T6]
+- **location**: `collector/agent`, `collector/install`
+- **description**: Build collector with local buffering, mTLS forwarding, redaction controls, and safe upgrade path.
+- **validation**: Offline replay, network partition, and disk pressure tests pass without data leakage; certificate rotation and secure credential handling are validated.
+- **status**: Not Completed
+- **log**:
+- **files edited/created**:
+
+### T22a: Implement NIS2 Compliance Engine (Core)
+- **depends_on**: [T14, T15, T5, T5a]
 - **location**: `services/compliance`, `apps/api/src/compliance`, `apps/web/src/app/compliance`
-- **description**: Encode control library, mapping logic (NIS2/CIS), assessment status model, evidence linkage, and report generation with audit metadata.
-- **validation**: Control mapping tests pass on reference datasets; generated report includes verifiable evidence hashes and timestamps.
+- **description**: Implement core control mappings, assessment states, and evidence-linked compliance reporting.
+- **validation**: Control mapping and evidence-link integrity tests pass for representative scenarios.
 - **status**: Not Completed
 - **log**:
 - **files edited/created**:
 
-### T16: Build Customer Onboarding and Identity Connector Framework
-- **depends_on**: [T8, T9, T3, T10, T11]
-- **location**: `apps/web/src/app/onboarding`, `apps/api/src/connectors`, `services/connectors/m365`
-- **description**: Implement signup/onboarding wizard, connector consent flow, least-privilege checks, and first-scan bootstrap automation.
-- **validation**: End-to-end onboarding test reaches first successful scan; connector failure states provide actionable remediation messages; token expiry, revoked consent, and permission-scope drift are detected and handled.
+### T23: Implement Threat Intelligence and Breach Pack Exports
+- **depends_on**: [T14, T22a, T24]
+- **location**: `services/exports`, `apps/api/src/exports`, `schemas/stix`
+- **description**: Implement STIX 2.1 exports and incident breach-pack generation for downstream sharing and audits.
+- **validation**: Export bundles validate against target schemas and preserve evidence linkage; when applicable, exports include deletion-attestation and legal-hold evidence references.
 - **status**: Not Completed
 - **log**:
 - **files edited/created**:
 
-### T17: Implement Approval-Based Remediation Workflow
-- **depends_on**: [T8, T9, T13, T14, T3]
-- **location**: `apps/api/src/approvals`, `services/executor`, `apps/web/src/app/approvals`
-- **description**: Build propose->approve/reject->execute flow for high-risk actions, including immutable proposal/result hashes, expiry handling, and full audit trail.
-- **validation**: Unauthorized executions blocked; all action transitions recorded in evidence vault; idempotency tests pass for repeated requests; stale-approval and race-condition tests pass.
+### T24: Implement Retention, Deletion, and Attestation Engine
+- **depends_on**: [T6, T12, T15, T20, T22a, T5a]
+- **location**: `services/retention`, `apps/api/src/retention`
+- **description**: Implement tenant-specific retention policy enforcement, legal holds, deletion jobs, and deletion attestations.
+- **validation**: Retention and legal-hold edge cases pass; deletion jobs are retry-safe and idempotent; deletion attestations remain verifiable.
 - **status**: Not Completed
 - **log**:
 - **files edited/created**:
 
-### T18: Implement Scheduling and Notification Services
-- **depends_on**: [T8, T5, T10]
-- **location**: `services/scheduler`, `services/notifier`, `apps/api/src/notifications`
-- **description**: Add recurring scan schedules, queue prioritization by plan tier, alert delivery templates, and escalation routing.
-- **validation**: Cron/schedule tests pass; critical finding notifications deliver within target SLA in staging.
+### T22b: Integrate Deletion Attestations into Compliance Outputs
+- **depends_on**: [T22a, T24]
+- **location**: `services/compliance`, `apps/api/src/compliance`, `apps/web/src/app/compliance`
+- **description**: Extend compliance assessments and reporting to include deletion-attestation evidence and legal-hold traceability.
+- **validation**: Compliance reports fail validation when required deletion attestations are missing or invalid.
 - **status**: Not Completed
 - **log**:
 - **files edited/created**:
 
-### T19: Build Hybrid Collector (Customer-Side Data Plane)
-- **depends_on**: [T2, T8, T11, T4]
-- **location**: `collector/agent`, `collector/install`, `collector/tests`, `docs/collector`
-- **description**: Implement deployable collector (Docker/systemd) with local buffering, syslog receiver, PII redaction, mTLS forwarding, and safe upgrade/rollback path.
-- **validation**: Offline buffer replay test passes; mTLS cert rotation tested; only redacted/normalized payloads leave customer boundary; disk-full and network-partition recovery tests pass.
+### T25: Build Observability and SLO Dashboards
+- **depends_on**: [T2, T9, T10]
+- **location**: `infra/observability`, `apps/api/src/telemetry`, `apps/web/src/telemetry`
+- **description**: Implement traces/metrics/logs dashboards, alert rules, and service-level objective measurement.
+- **validation**: SLO dashboards reflect synthetic load tests; alert routing verified.
 - **status**: Not Completed
 - **log**:
 - **files edited/created**:
 
-### T20: Implement STIX 2.1 Export and TI Interop
-- **depends_on**: [T12, T15]
-- **location**: `services/ti-export`, `apps/api/src/exports`, `schemas/stix`
-- **description**: Add STIX 2.1 export for findings/indicators with mapping validation and versioned export contracts; design TAXII integration seam for later phase.
-- **validation**: STIX bundle validation passes on fixture outputs; export endpoint is deterministic and backward-compatible.
+### T25a: Implement Backup/Restore Program and RPO/RTO Gates
+- **depends_on**: [T2, T6, T8, T12, T15]
+- **location**: `infra/backup`, `docs/recovery`, `scripts/recovery`
+- **description**: Implement core backup scheduling and restore automation for k3s state, Postgres, queues, cache, evidence storage, Keycloak realms/clients, Vault policy/transit state strategy, and Argo CD state reconciliation with documented RPO/RTO targets.
+- **validation**: Core restore drill succeeds in staging for platform/data foundations; RPO <= 15 minutes and RTO <= 60 minutes for core services; evidence hash-chain verification and queue replay idempotency checks pass.
 - **status**: Not Completed
 - **log**:
 - **files edited/created**:
 
-### T20a: Implement Retention, Deletion, and Deletion Attestations
-- **depends_on**: [T5, T14, T15]
-- **location**: `services/retention`, `apps/api/src/retention`, `docs/compliance/retention`
-- **description**: Implement tenant-configurable retention enforcement jobs, deletion workflows, legal-hold exceptions, and cryptographic deletion attestations linked to evidence records.
-- **validation**: Retention expiry jobs execute per-tenant policy; deletion attestations are verifiable and immutable; policy tests cover legal hold and exception handling.
+### T25b: Implement Full-Service Instrumentation and SLO Coverage
+- **depends_on**: [T25, T12, T13, T14, T16a, T17, T20, T21, T22b, T23, T26]
+- **location**: `apps/api/src/telemetry`, `services/*/telemetry`, `infra/observability`
+- **description**: Extend observability from baseline dashboards to full-service instrumentation coverage for queue, ingestion, detection, orchestrator hardening, approvals, scheduler/notifications, collector, compliance integration, exports, and billing paths.
+- **validation**: 100% of launch-critical services expose agreed RED/USE metrics and traces; SLO alerts are verified for each critical service path including compliance/export/billing and orchestrator guardrail paths.
 - **status**: Not Completed
 - **log**:
 - **files edited/created**:
 
-### T21: Build Integrated QA, Security, and Red-Team Harness
-- **depends_on**: [T6a, T6b, T7, T10, T12, T13, T14, T15, T17, T19, T20a]
-- **location**: `tests/integration`, `tests/e2e`, `tests/security`, `tests/redteam`
-- **description**: Create full-path validation suites (scan->finding->compliance->approval->evidence), prompt-injection adversarial tests (MITRE ATLAS), load/perf baselines, and disaster recovery checks.
-- **validation**: CI executes integration + security suites; blocker issues are triaged with severity gates; restore/PITR drills validated for Postgres/RabbitMQ/Redis/object storage; PII-leak tests for model calls are mandatory blockers; retention/deletion legal-hold and attestation checks are included in end-to-end gates.
+### T25c: Implement Extended Recovery Qualification for Launch-Critical Domains
+- **depends_on**: [T25a, T24, T22b, T26]
+- **location**: `infra/backup`, `tests/recovery`, `docs/recovery`
+- **description**: Execute extended recovery qualification for compliance-attestation, billing/metering, and cross-service consistency before launch.
+- **validation**: Full launch-scope recovery drill succeeds; post-restore legal-hold/deletion-attestation state is re-validated before tenant re-access; reconciliation artifacts are archived for audit.
 - **status**: Not Completed
 - **log**:
 - **files edited/created**:
 
-### T22a: Draft Operational Runbooks
-- **depends_on**: [T4, T16, T19]
-- **location**: `docs/runbooks`
-- **description**: Produce first-pass runbooks for onboarding, connector troubleshooting, retention/deletion, collector operations, and internal incident response before integrated QA completion.
-- **validation**: Draft runbooks exist for all required domains; each runbook includes owner, trigger criteria, and escalation contacts.
-- **status**: Not Completed
-- **log**:
-- **files edited/created**:
-
-### T22: Validate Operational Runbooks and Tabletop Procedures
-- **depends_on**: [T15, T20a, T21, T22a]
-- **location**: `docs/runbooks`
-- **description**: Finalize and validate runbooks for onboarding, connector troubleshooting, retention/deletion, collector operations, and internal incident response aligned to NIST SP 800-61r3.
-- **validation**: Tabletop exercises executed; every runbook has owner, trigger criteria, and tested rollback/recovery steps; post-tabletop improvements are captured and approved.
-- **status**: Not Completed
-- **log**:
-- **files edited/created**:
-
-### T23: Execute Closed Beta Program and Feedback Loop
-- **depends_on**: [T16, T17, T19, T21, T22]
-- **location**: `docs/beta`, `apps/web/src/app/feedback`, `apps/api/src/telemetry/product`
-- **description**: Onboard design partners, collect structured product/security feedback, prioritize fixes, and harden workflows based on real tenant behavior.
-- **validation**: Beta KPI dashboard tracks activation, time-to-first-finding, time-to-approved-action, and defect burn-down targets.
-- **status**: Not Completed
-- **log**:
-- **files edited/created**:
-
-### T24: Implement Billing, Metering, and MSP Operating Mode
-- **depends_on**: [T9, T16, T17, T18]
+### T26: Implement Billing, Metering, and MSP Mode
+- **depends_on**: [T10, T19, T17, T20, T6, T5a]
 - **location**: `apps/api/src/billing`, `apps/web/src/app/billing`, `apps/web/src/app/msp`
-- **description**: Integrate subscription billing/tax, usage metering, MSP tenant hierarchy, and co-managed workflow controls.
-- **validation**: Metered usage reconciles with billing ledger in tests; webhook idempotency and reconciliation jobs pass; failed-payment grace/downgrade and out-of-order webhook events are handled; MSP isolation/permissions validated across parent/child tenants.
+- **description**: Add Stripe billing integration, usage metering, and MSP tenant hierarchy with co-managed workflows.
+- **validation**: Webhook signature verification and idempotency tests pass; billing reconciliation matches usage ledger; billing service fails closed when required secrets are missing or invalid.
 - **status**: Not Completed
 - **log**:
 - **files edited/created**:
 
-### T25: Launch Readiness, SLO Gate, and Production Go-Live
-- **depends_on**: [T6b, T7, T20, T22, T23, T24]
+### T27: Build Integrated QA, Red-Team, and Recovery Harness
+- **depends_on**: [T7, T8, T14, T15, T16, T16a, T16b, T17, T19, T20, T21, T22b, T23, T24, T25, T25a, T25b, T25c, T26]
+- **location**: `tests/integration`, `tests/security`, `tests/redteam`, `tests/recovery`
+- **description**: Build integrated verification for core flows, adversarial prompt testing, restore drills, launch-critical exports/compliance/billing checks, and policy bypass attempts.
+- **validation**: Release-candidate run must pass 100% of non-flaky critical-path tests and >=95% of non-critical suites, with a frozen flake allowlist, 0 open critical-severity security findings, 100% restore drill success for declared recovery scope, onboarding-to-first-finding is included as a critical-path test, and validation confirms deleted data is not resurrected after restore.
+- **status**: Not Completed
+- **log**:
+- **files edited/created**:
+
+### T28a: Draft Operational Runbooks (Early)
+- **depends_on**: [T3, T4a]
+- **location**: `docs/runbooks`
+- **description**: Draft early versions of onboarding, connector, retention/deletion, collector, and incident-response runbooks to support pre-beta feedback.
+- **validation**: Draft runbooks exist for all required domains and are used in at least one pre-beta tabletop rehearsal.
+- **status**: Not Completed
+- **log**:
+- **files edited/created**:
+
+### T28: Finalize Operational Runbooks
+- **depends_on**: [T28a, T21, T22b, T24, T25c]
+- **location**: `docs/runbooks`
+- **description**: Finalize onboarding, connector, retention/deletion, collector, and internal incident-response runbooks using validated compliance/recovery behavior.
+- **validation**: Final runbooks include tested recovery/compliance procedures with owners, triggers, and escalation paths.
+- **status**: Not Completed
+- **log**:
+- **files edited/created**:
+
+### T29: Validate Runbooks with Tabletop Exercises
+- **depends_on**: [T27, T28]
+- **location**: `docs/runbooks`, `docs/exercises`
+- **description**: Execute tabletop exercises, capture issues, and finalize operational procedures.
+- **validation**: All P0/P1 tabletop findings are closed before exit; lower-severity findings may remain only with approved owners and due dates; validated runbooks approved.
+- **status**: Not Completed
+- **log**:
+- **files edited/created**:
+
+### T30: Execute Closed Beta and Feedback Hardening Loop
+- **depends_on**: [T19, T17, T21, T2a, T16a, T16b, T27, T29]
+- **location**: `docs/beta`, `apps/api/src/telemetry/product`, `apps/web/src/app/feedback`
+- **description**: Run closed beta operations, measure activation/remediation outcomes, and harden workflows based on real usage.
+- **validation**: Activation rate >= 70% within 7 days, median time-to-approved-action <= 24h, and no unresolved P1 defects older than 7 days during beta window.
+- **status**: Not Completed
+- **log**:
+- **files edited/created**:
+
+### T31: Launch Readiness and Production Go-Live
+- **depends_on**: [T8, T2a, T16a, T16b, T20, T22b, T23, T25, T25a, T25b, T25c, T26, T27, T29, T30]
 - **location**: `docs/launch`, `infra/k8s/production`, `.github/workflows/release`
-- **description**: Finalize release criteria, rollback playbooks, incident staffing/on-call, launch monitoring, and public rollout checklist.
-- **validation**: Go-live rehearsal passes with rollback drill; SLO burn alerts and on-call escalation verified in production-like environment.
+- **description**: Finalize launch checklist, go-live gates, rollback path, on-call readiness, and production release execution.
+- **validation**: Go-live rehearsal achieves 100% rollback success, P1 MTTR runbook drill <= 60 minutes, launch-gate QA artifacts are tied to the exact release-candidate SHA/tag, runtime admission policy verifies signed/attested images, post-restore legal-hold/deletion-attestation checks pass before tenant re-access, and sign-off occurs with zero open P1 defects and zero open High+ security/compliance findings.
 - **status**: Not Completed
 - **log**:
 - **files edited/created**:
@@ -323,41 +454,45 @@ T24 -> T25
 | Wave | Tasks | Can Start When |
 |------|-------|----------------|
 | 1 | T1, T2, T3, T4 | Immediately |
-| 2 | T5, T6a, T7, T8, T9 | Wave 1 dependencies complete |
-| 3 | T6b, T10 | Wave 2 dependencies complete |
-| 4 | T11, T18 | Scanner + core data/API dependencies complete |
-| 5 | T12, T13, T14, T16, T19 | Ingestion + policy foundations complete |
-| 6 | T15, T17, T22a | Compliance/evidence and draft-runbook prerequisites complete |
-| 7 | T20, T20a, T24 | Detection/compliance and workflow prerequisites complete |
-| 8 | T21 | Security/QA prerequisites including retention implementation complete |
-| 9 | T22 | QA + runbook draft prerequisites complete |
-| 10 | T23 | Operational readiness complete |
-| 11 | T25 | Beta, runbooks, billing, STIX, and observability gates complete |
+| 2 | T2a, T5, T5a, T6, T7 | Security/data-control and platform foundations complete |
+| 3 | T4a, T8 | IAM runtime and GitOps policy prerequisites complete |
+| 4 | T9, T10, T28a | API/web skeleton and early runbook draft prerequisites complete |
+| 5 | T11, T18, T25 | Scanner, connector, and baseline observability prerequisites complete |
+| 6 | T12 | Queue-orchestration prerequisites complete |
+| 7 | T13 | Ingestion prerequisites complete |
+| 8 | T14, T15, T16, T21 | Detection/evidence/agent and collector prerequisites complete |
+| 9 | T16a, T19, T22a | Prompt-injection hardening, onboarding, and core compliance prerequisites complete |
+| 10 | T16b, T17 | Model eval/rollback and governed executor prerequisites complete |
+| 11 | T20 | Scheduling-notifications prerequisites complete |
+| 12 | T24, T26 | Deletion-attestation and billing prerequisites complete |
+| 13 | T22b, T23 | Compliance-link integration and export prerequisites complete |
+| 14 | T25a | Core recovery qualification prerequisites complete |
+| 15 | T25b, T25c | Full-service observability and extended recovery prerequisites complete |
+| 16 | T27, T28 | Full launch-critical test harness and final runbook prerequisites complete |
+| 17 | T29 | QA + final runbook prerequisites complete |
+| 18 | T30 | Beta prerequisites complete |
+| 19 | T31 | Launch gate prerequisites complete |
 
 ## Testing Strategy
-- Contract tests first: API schemas, tool wrapper schemas, OCSF/STIX schema validation.
-- Isolation tests: mandatory tenant-crossing denial checks at DB, API, queue, and collector boundaries.
-- Security tests: prompt-injection suite, action-policy bypass attempts, signature/attestation verification.
-- End-to-end flow tests: ingest -> normalize -> detect -> propose -> approve -> execute -> evidence chain.
-- Failure-mode tests: DLQ/poison events, enrichment outage backoff, race conditions, webhook replay/idempotency.
-- Reliability tests: queue backpressure, collector offline replay, and restore/PITR drills for stateful components.
-- Launch gating: SLO thresholds must hold under synthetic load before promotion.
+- Contract tests for APIs, tool schemas, and canonical data models first.
+- Isolation tests for tenant boundaries across DB, API, queue, and collector paths.
+- Security tests for policy bypass, prompt injection, unauthorized execution, and replay attacks.
+- Reliability tests for retries, DLQ handling, restore drills, and degraded external dependency behavior.
+- Compliance tests for evidence linkage, deletion attestations, and export validity.
+- Release tests for launch checklist, rollback rehearsal, and SLO gate conformance.
 
-## Risks and Mitigations
-- Risk: Security-critical workflow shipped before policy hardening.
-- Mitigation: T4 and T13/T17 are hard gates before beta (no bypass path).
+## Risks & Mitigations
+- Risk: Fast feature progress bypasses non-bypassable security controls.
+- Mitigation: T3, T15, T16, and T17 are hard gates before beta execution.
 
-- Risk: Cross-tenant leakage via missing context propagation.
-- Mitigation: T3 + T5 + dedicated tenant-isolation regression suite in T21.
+- Risk: Queue/worker instability causes silent scan loss.
+- Mitigation: T12 fault-injection tests plus T27 mandatory recovery suite.
 
-- Risk: AI cost/performance drift.
-- Mitigation: Enforce model routing and per-tenant budgets in T13; monitor via T7.
+- Risk: Compliance claims drift from verifiable evidence.
+- Mitigation: T22a + T22b tie controls directly to T15 chain hashes and T24 deletion attestations.
 
-- Risk: Supply-chain compromise.
-- Mitigation: SBOM + cosign attestations mandatory in T6a; release blocked on verification in T6b.
+- Risk: Billing errors or webhook spoofing at launch.
+- Mitigation: T26 requires signature verification, idempotency, and ledger reconciliation checks.
 
-- Risk: Retention/deletion non-compliance.
-- Mitigation: Enforce T20a with cryptographic deletion attestations and runbook validation in T22.
-
-- Risk: Operational unreadiness during incidents.
-- Mitigation: T22 tabletop drills and T25 go-live rehearsal with rollback validation.
+- Risk: Operational unpreparedness during incidents.
+- Mitigation: T28a early runbook drafts plus T28 finalization and T29 tabletop validation before public launch.
