@@ -37,45 +37,51 @@ This second pass reorganizes implementation into strict execution lanes: platfor
 
 ```text
 T1 -> T7, T9, T10
-T2 -> T2a, T4a, T6, T8, T12, T21, T25, T25a
+T2 -> T2a, T4b, T6, T8, T12, T21, T25, T25a
+T2a -> T8, T16, T16b, T18, T21, T30a, T31
 T3 -> T2a, T5, T5a, T6, T15, T16, T16a, T21, T28a
 T4 -> T4a, T5, T5a, T9, T10, T16, T17, T18
-T2a -> T21, T30, T31
+T4a -> T4b, T9, T10, T28a
+T4b -> T17, T18, T25a
 T5 -> T11, T13, T22a
 T5a -> T13, T14, T15, T17, T18, T20, T22a, T24, T26
-T6 -> T4a, T15, T16, T18, T20, T21, T24, T25a, T26
+T6 -> T4b, T15, T16, T18, T20, T20a, T21, T24, T25a, T26
 T7 -> T8, T16b, T27
-T4a -> T9, T10, T17, T18, T28a
 T8 -> T25a, T27, T31
-T9 -> T11, T12, T13, T16, T17, T18, T20, T21, T25
+T9 -> T11, T12, T13, T16, T17, T18, T20, T20a, T21, T25
 T10 -> T17, T19, T25, T26
 T11 -> T12, T13, T19
 T12 -> T13, T20, T24, T25a, T25b
 T13 -> T14, T15, T16, T16a, T19, T21, T25b
-T14 -> T19, T20, T22a, T23, T25b, T27
+T14 -> T19, T20, T22a, T23a, T25b, T27
 T15 -> T17, T22a, T24, T25a, T27
-T16 -> T16a, T16b, T17, T27
-T16a -> T16b, T17, T25b, T27, T30, T31
-T16b -> T27, T30, T31
-T17 -> T20, T25b, T26, T27, T30
+T16 -> T16a, T16b, T17, T20a, T27
+T16a -> T16b, T17, T25b, T27, T30a, T31
+T16b -> T27, T30a, T31
+T17 -> T20, T25b, T26, T27, T30a
 T18 -> T19
-T19 -> T26, T27, T30
-T20 -> T24, T25b, T26, T27, T31
-T21 -> T25b, T27, T28, T30
-T22a -> T22b, T23, T24
-T23 -> T25b, T27, T31
-T24 -> T22b, T23, T25c, T27, T28
-T25 -> T25b, T27, T31
-T25a -> T25c, T27, T31
+T19 -> T26, T27, T30a
+T20 -> T24, T25b, T26, T27, T30a, T31
+T20a -> T30a, T31
+T21 -> T25b, T27, T28, T30a
+T22a -> T22b, T23a, T24
+T22b -> T23b, T25b, T25c, T27, T28, T31
+T23a -> T23b, T30a
+T23b -> T25b, T25c, T27, T30b, T31
+T24 -> T22b, T23b, T25c, T27, T28
+T25 -> T25b, T27, T30a, T31
+T25a -> T24, T25c, T27, T31
 T25b -> T27, T31
 T26 -> T25b, T25c, T27, T31
-T22b -> T25b, T25c, T27, T28, T31
 T25c -> T27, T28, T31
-T28a -> T28
-T27 -> T29, T30, T31
+T28a -> T28, T30a
+T27 -> T29, T30b, T30c, T31
 T28 -> T29
-T29 -> T30, T31
-T30 -> T31
+T29 -> T30b, T31
+T30a -> T30b
+T30b -> T30c, T30d, T31
+T30c -> T31
+T30d -> T31
 ```
 
 ## Tasks
@@ -125,11 +131,20 @@ T30 -> T31
 - **log**:
 - **files edited/created**:
 
-### T4a: Implement IAM Runtime Provisioning and Access Flows
-- **depends_on**: [T2, T4, T6]
+### T4a: Implement IAM Contract and Dev Stub Flows
+- **depends_on**: [T4]
 - **location**: `infra/iam/keycloak`, `apps/api/src/auth`, `apps/web/src/lib/auth`
-- **description**: Implement Keycloak runtime provisioning (realms, clients, roles, service accounts), auth bootstrap, and operational IAM integration used by API/web/approval/connector flows.
-- **validation**: End-to-end login/token issuance and service-account flows pass; role/permission enforcement is validated for user and service identities.
+- **description**: Implement IAM integration contracts and developer/staging stub flows so API/web layers can proceed with authn/authz integration before production IAM provisioning is complete.
+- **validation**: Contract-level token/claims flows pass in stub mode; API/web auth integration tests run in CI without production IAM bootstrap.
+- **status**: Not Completed
+- **log**:
+- **files edited/created**:
+
+### T4b: Implement IAM Runtime Provisioning and Access Flows
+- **depends_on**: [T2, T4a, T6]
+- **location**: `infra/iam/keycloak`, `apps/api/src/auth`, `apps/web/src/lib/auth`
+- **description**: Implement production Keycloak provisioning (realms, clients, roles, service accounts), auth bootstrap, and operational IAM integration for security-critical runtime flows.
+- **validation**: End-to-end login/token issuance and service-account flows pass in runtime environment; role/permission enforcement is validated for user and service identities.
 - **status**: Not Completed
 - **log**:
 - **files edited/created**:
@@ -165,13 +180,13 @@ T30 -> T31
 - **depends_on**: [T1]
 - **location**: `.github/workflows`, `scripts/ci`, `scripts/security`
 - **description**: Add mandatory lint/test/security gates, SBOM generation, image signing, signature verification, and merge blocking policy.
-- **validation**: Every build emits SBOM and signed image artifacts; policy violations block merge.
+- **validation**: Every build emits SBOM, signed image artifacts, and CI provenance attestations targeting SLSA L2; blocking SAST, SCA/dependency, and secrets-scanning policies enforce merge denial on violations.
 - **status**: Not Completed
 - **log**:
 - **files edited/created**:
 
 ### T8: Implement GitOps CD and Deployment Policy
-- **depends_on**: [T2, T7]
+- **depends_on**: [T2, T2a, T7]
 - **location**: `infra/argocd`, `infra/k8s/apps`
 - **description**: Configure Argo CD apps/projects, sync-wave ordering, prune strategy, rollback hooks, and promotion constraints.
 - **validation**: Staged deployment and rollback drill pass with sync-wave ordering respected; admission policy enforcement for signed/attested images is validated at deploy time.
@@ -243,10 +258,10 @@ T30 -> T31
 - **files edited/created**:
 
 ### T16: Implement Policy-First Agent Orchestrator
-- **depends_on**: [T9, T13, T3, T4, T6]
+- **depends_on**: [T9, T13, T3, T4, T6, T2a]
 - **location**: `services/agent-orchestrator`, `services/policy-engine`
 - **description**: Implement planner/retriever/summarizer/action-proposer pipeline with strict policy validation and model routing budgets.
-- **validation**: Unauthorized tool/action proposals are rejected; model budget guardrails enforced; service startup fails closed when required model/provider secrets are missing or invalid.
+- **validation**: Unauthorized tool/action proposals are rejected; model budget guardrails enforced; service startup fails closed when required model/provider secrets are missing or invalid; provider-region pinning and egress-deny controls are validated.
 - **status**: Not Completed
 - **log**:
 - **files edited/created**:
@@ -261,7 +276,7 @@ T30 -> T31
 - **files edited/created**:
 
 ### T16b: Implement Model Pinning, Evaluation, and Rollback Gates
-- **depends_on**: [T7, T16, T16a]
+- **depends_on**: [T7, T16, T16a, T2a]
 - **location**: `services/agent-orchestrator`, `tests/evals`, `.github/workflows`
 - **description**: Add pinned model/version policy, scenario-based evaluation harness, quality regression thresholds, and rollback criteria for model/provider changes.
 - **validation**: Evaluation suite passes release threshold on pinned models; prompt-injection/policy-bypass scenarios with reason-code assertions are included; rollback path is tested and documented; model upgrades are blocked on regression failure.
@@ -270,19 +285,19 @@ T30 -> T31
 - **files edited/created**:
 
 ### T17: Implement Approval-Gated Executor Workflow
-- **depends_on**: [T9, T10, T15, T16, T16a, T4, T4a, T5a]
+- **depends_on**: [T9, T10, T15, T16, T16a, T4, T4b, T5a]
 - **location**: `services/executor`, `apps/api/src/approvals`, `apps/web/src/app/approvals`
 - **description**: Implement propose/approve/reject/execute workflow with immutable action logs and idempotent execution contracts.
-- **validation**: Unauthorized execution attempts fail; replay/race conditions do not duplicate actions; guardrail-blocked proposals never reach executable state.
+- **validation**: Unauthorized execution attempts fail; replay/race conditions do not duplicate actions; guardrail-blocked proposals never reach executable state; partial-execution compensation and side-effect reconciliation tests pass.
 - **status**: Not Completed
 - **log**:
 - **files edited/created**:
 
 ### T18: Implement Identity Connector Framework (M365 First)
-- **depends_on**: [T9, T4, T4a, T6, T5a]
+- **depends_on**: [T9, T4, T4b, T6, T5a, T2a]
 - **location**: `services/connectors/m365`, `apps/api/src/connectors`
 - **description**: Implement connector framework with token lifecycle management, permission scope checks, and connector health states.
-- **validation**: Consent and scope validation tests pass; revoked credentials degrade safely; connector tokens are encrypted at rest; refresh-token rotation race, API quota exhaustion, incremental-sync cursor corruption, and mid-run consent revocation rollback tests pass.
+- **validation**: Consent and scope validation tests pass; revoked credentials degrade safely; connector tokens are encrypted at rest; provider-region pinning and egress-deny controls are validated; refresh-token rotation race, API quota exhaustion, incremental-sync cursor corruption, and mid-run consent revocation rollback tests pass.
 - **status**: Not Completed
 - **log**:
 - **files edited/created**:
@@ -305,11 +320,20 @@ T30 -> T31
 - **log**:
 - **files edited/created**:
 
+### T20a: Implement Tenant Rate Limiting, Abuse Prevention, and Spend Guardrails
+- **depends_on**: [T9, T16, T6]
+- **location**: `apps/api/src/rate-limit`, `services/policy-engine`, `services/agent-orchestrator`
+- **description**: Implement tenant-scoped rate limiting, abuse throttling/blocking, and hard spend guardrails across API, tool execution, and model-provider calls.
+- **validation**: Per-tenant burst/sustained limits are enforced under load; abuse signatures trigger deterministic throttling or blocking; spend caps prevent overrun with auditable deny events and alerting.
+- **status**: Not Completed
+- **log**:
+- **files edited/created**:
+
 ### T21: Build Hybrid Collector (Customer-Side Data Plane)
 - **depends_on**: [T2, T2a, T9, T13, T3, T6]
 - **location**: `collector/agent`, `collector/install`
 - **description**: Build collector with local buffering, mTLS forwarding, redaction controls, and safe upgrade path.
-- **validation**: Offline replay, network partition, and disk pressure tests pass without data leakage; certificate rotation and secure credential handling are validated.
+- **validation**: Offline replay, network partition, and disk pressure tests pass without data leakage; certificate rotation and secure credential handling are validated; signed auto-update verification and upgrade rollback tests pass for collector releases.
 - **status**: Not Completed
 - **log**:
 - **files edited/created**:
@@ -323,20 +347,20 @@ T30 -> T31
 - **log**:
 - **files edited/created**:
 
-### T23: Implement Threat Intelligence and Breach Pack Exports
-- **depends_on**: [T14, T22a, T24]
+### T23a: Implement Core Threat Intelligence and Breach Pack Exports
+- **depends_on**: [T14, T22a]
 - **location**: `services/exports`, `apps/api/src/exports`, `schemas/stix`
-- **description**: Implement STIX 2.1 exports and incident breach-pack generation for downstream sharing and audits.
-- **validation**: Export bundles validate against target schemas and preserve evidence linkage; when applicable, exports include deletion-attestation and legal-hold evidence references.
+- **description**: Implement core STIX 2.1 exports and incident breach-pack generation for downstream sharing and audits.
+- **validation**: Core export bundles validate against target schemas and preserve evidence linkage for baseline incident/finding artifacts.
 - **status**: Not Completed
 - **log**:
 - **files edited/created**:
 
 ### T24: Implement Retention, Deletion, and Attestation Engine
-- **depends_on**: [T6, T12, T15, T20, T22a, T5a]
+- **depends_on**: [T6, T12, T15, T20, T22a, T25a, T5a]
 - **location**: `services/retention`, `apps/api/src/retention`
 - **description**: Implement tenant-specific retention policy enforcement, legal holds, deletion jobs, and deletion attestations.
-- **validation**: Retention and legal-hold edge cases pass; deletion jobs are retry-safe and idempotent; deletion attestations remain verifiable.
+- **validation**: Retention and legal-hold edge cases pass; deletion jobs are retry-safe and idempotent; backup-tombstone/crypto-erasure restore tests pass; deletion attestations remain verifiable and chain-consistent.
 - **status**: Not Completed
 - **log**:
 - **files edited/created**:
@@ -345,7 +369,16 @@ T30 -> T31
 - **depends_on**: [T22a, T24]
 - **location**: `services/compliance`, `apps/api/src/compliance`, `apps/web/src/app/compliance`
 - **description**: Extend compliance assessments and reporting to include deletion-attestation evidence and legal-hold traceability.
-- **validation**: Compliance reports fail validation when required deletion attestations are missing or invalid.
+- **validation**: Compliance reports fail validation when required deletion attestations are missing or invalid; evidence chain remains verifiable across deletion/legal-hold transitions.
+- **status**: Not Completed
+- **log**:
+- **files edited/created**:
+
+### T23b: Integrate Deletion/Legal-Hold Evidence into Exports
+- **depends_on**: [T23a, T24, T22b]
+- **location**: `services/exports`, `apps/api/src/exports`, `schemas/stix`
+- **description**: Extend core exports with deletion-attestation and legal-hold evidence binding required for compliance-grade audit exchange.
+- **validation**: Exports fail validation when required deletion/legal-hold evidence references are missing; attested export bundles are reproducible and auditable.
 - **status**: Not Completed
 - **log**:
 - **files edited/created**:
@@ -360,28 +393,28 @@ T30 -> T31
 - **files edited/created**:
 
 ### T25a: Implement Backup/Restore Program and RPO/RTO Gates
-- **depends_on**: [T2, T6, T8, T12, T15]
+- **depends_on**: [T2, T4b, T6, T8, T12, T15]
 - **location**: `infra/backup`, `docs/recovery`, `scripts/recovery`
 - **description**: Implement core backup scheduling and restore automation for k3s state, Postgres, queues, cache, evidence storage, Keycloak realms/clients, Vault policy/transit state strategy, and Argo CD state reconciliation with documented RPO/RTO targets.
-- **validation**: Core restore drill succeeds in staging for platform/data foundations; RPO <= 15 minutes and RTO <= 60 minutes for core services; evidence hash-chain verification and queue replay idempotency checks pass.
+- **validation**: Core restore drill succeeds in staging for platform/data foundations; RPO <= 15 minutes and RTO <= 60 minutes for core services; evidence hash-chain verification and queue replay idempotency checks pass; Keycloak realm/client/service-account integrity is verified post-restore.
 - **status**: Not Completed
 - **log**:
 - **files edited/created**:
 
 ### T25b: Implement Full-Service Instrumentation and SLO Coverage
-- **depends_on**: [T25, T12, T13, T14, T16a, T17, T20, T21, T22b, T23, T26]
+- **depends_on**: [T25, T12, T13, T14, T16a, T17, T20, T21, T22b, T23b, T26]
 - **location**: `apps/api/src/telemetry`, `services/*/telemetry`, `infra/observability`
-- **description**: Extend observability from baseline dashboards to full-service instrumentation coverage for queue, ingestion, detection, orchestrator hardening, approvals, scheduler/notifications, collector, compliance integration, exports, and billing paths.
-- **validation**: 100% of launch-critical services expose agreed RED/USE metrics and traces; SLO alerts are verified for each critical service path including compliance/export/billing and orchestrator guardrail paths.
+- **description**: Extend observability from baseline dashboards to full-service instrumentation coverage for queue, ingestion, detection, orchestrator hardening, approvals, scheduler/notifications, collector, compliance integration, attested exports, and billing paths.
+- **validation**: 100% of launch-critical services expose agreed RED/USE metrics and traces; SLO alerts are verified for each critical service path including compliance/attested-export/billing and orchestrator guardrail paths.
 - **status**: Not Completed
 - **log**:
 - **files edited/created**:
 
 ### T25c: Implement Extended Recovery Qualification for Launch-Critical Domains
-- **depends_on**: [T25a, T24, T22b, T26]
+- **depends_on**: [T25a, T24, T22b, T23b, T26]
 - **location**: `infra/backup`, `tests/recovery`, `docs/recovery`
 - **description**: Execute extended recovery qualification for compliance-attestation, billing/metering, and cross-service consistency before launch.
-- **validation**: Full launch-scope recovery drill succeeds; post-restore legal-hold/deletion-attestation state is re-validated before tenant re-access; reconciliation artifacts are archived for audit.
+- **validation**: Full launch-scope recovery drill succeeds; post-restore legal-hold/deletion-attestation state is re-validated before tenant re-access; post-restore attested-export evidence-link integrity is verified; reconciliation artifacts are archived for audit.
 - **status**: Not Completed
 - **log**:
 - **files edited/created**:
@@ -396,10 +429,10 @@ T30 -> T31
 - **files edited/created**:
 
 ### T27: Build Integrated QA, Red-Team, and Recovery Harness
-- **depends_on**: [T7, T8, T14, T15, T16, T16a, T16b, T17, T19, T20, T21, T22b, T23, T24, T25, T25a, T25b, T25c, T26]
+- **depends_on**: [T7, T8, T14, T15, T16, T16a, T16b, T17, T19, T20, T21, T22b, T23b, T24, T25, T25a, T25b, T25c, T26]
 - **location**: `tests/integration`, `tests/security`, `tests/redteam`, `tests/recovery`
 - **description**: Build integrated verification for core flows, adversarial prompt testing, restore drills, launch-critical exports/compliance/billing checks, and policy bypass attempts.
-- **validation**: Release-candidate run must pass 100% of non-flaky critical-path tests and >=95% of non-critical suites, with a frozen flake allowlist, 0 open critical-severity security findings, 100% restore drill success for declared recovery scope, onboarding-to-first-finding is included as a critical-path test, and validation confirms deleted data is not resurrected after restore.
+- **validation**: Release-candidate run must pass 100% of non-flaky critical-path tests and >=95% of non-critical suites, with a frozen flake allowlist, 0 open critical-severity security findings, 100% restore drill success for declared recovery scope, onboarding-to-first-finding is included as a critical-path test, validation confirms deleted data is not resurrected after restore, sustained load/soak tests meet SLO error-budget and queue-backlog bounds, and emergency external credential-rotation drill passes with verified fail-closed behavior.
 - **status**: Not Completed
 - **log**:
 - **files edited/created**:
@@ -408,7 +441,7 @@ T30 -> T31
 - **depends_on**: [T3, T4a]
 - **location**: `docs/runbooks`
 - **description**: Draft early versions of onboarding, connector, retention/deletion, collector, and incident-response runbooks to support pre-beta feedback.
-- **validation**: Draft runbooks exist for all required domains and are used in at least one pre-beta tabletop rehearsal.
+- **validation**: Draft runbooks exist for all six required domains (onboarding, connectors, retention/deletion, collector operations, incident response, and recovery/restore), each has named owner/reviewer approval, and at least one pre-beta tabletop rehearsal is completed before any beta tenant admission.
 - **status**: Not Completed
 - **log**:
 - **files edited/created**:
@@ -431,20 +464,47 @@ T30 -> T31
 - **log**:
 - **files edited/created**:
 
-### T30: Execute Closed Beta and Feedback Hardening Loop
-- **depends_on**: [T19, T17, T21, T2a, T16a, T16b, T27, T29]
+### T30a: Execute Product Beta and Feedback Hardening Loop
+- **depends_on**: [T19, T17, T21, T2a, T16a, T16b, T23a, T28a, T20, T25, T20a]
 - **location**: `docs/beta`, `apps/api/src/telemetry/product`, `apps/web/src/app/feedback`
-- **description**: Run closed beta operations, measure activation/remediation outcomes, and harden workflows based on real usage.
-- **validation**: Activation rate >= 70% within 7 days, median time-to-approved-action <= 24h, and no unresolved P1 defects older than 7 days during beta window.
+- **description**: Run early closed product beta operations, measure activation/remediation outcomes, and harden workflows based on real usage before full release-candidate gating.
+- **validation**: Activation rate >= 60% within 7 days, median time-to-approved-action <= 36h, and top beta issues are triaged with owners and due dates; until T24/T22b are complete, an automated tenant-admission policy enforces synthetic/anonymized-only data for T30a.
+- **status**: Not Completed
+- **log**:
+- **files edited/created**:
+
+### T30b: Execute Release-Candidate Beta Validation
+- **depends_on**: [T30a, T27, T29, T23b]
+- **location**: `docs/beta`, `apps/api/src/telemetry/product`, `apps/web/src/app/feedback`
+- **description**: Run release-candidate beta validation after full QA/runbook gates to confirm production readiness under real tenant behavior.
+- **validation**: Activation rate >= 70% within 7 days, median time-to-approved-action <= 24h, and no unresolved P1 defects older than 7 days during RC beta window.
+- **status**: Not Completed
+- **log**:
+- **files edited/created**:
+
+### T30c: Execute Independent External Pentest and Close Findings
+- **depends_on**: [T27, T30b]
+- **location**: `docs/security/pentest`, `docs/launch/security-signoff`
+- **description**: Run an external independent pentest on the release-candidate environment, triage findings, and close issues before launch (only non-High residual risk may be formally accepted).
+- **validation**: Independent pentest report is delivered for the launch candidate; all Critical/High findings are remediated and retested, or blocked from launch until closed.
+- **status**: Not Completed
+- **log**:
+- **files edited/created**:
+
+### T30d: Complete Legal/Contractual Launch Package and E&O Insurance
+- **depends_on**: [T30b]
+- **location**: `docs/legal`, `docs/launch/legal-signoff`
+- **description**: Finalize launch legal package (ToS, DPA, Privacy Policy, Security Addendum) and bind required E&O/cyber insurance coverage.
+- **validation**: Legal artifacts are versioned, approved, and linked to launch scope; required insurance policy is active with coverage terms recorded before go-live.
 - **status**: Not Completed
 - **log**:
 - **files edited/created**:
 
 ### T31: Launch Readiness and Production Go-Live
-- **depends_on**: [T8, T2a, T16a, T16b, T20, T22b, T23, T25, T25a, T25b, T25c, T26, T27, T29, T30]
+- **depends_on**: [T8, T2a, T16a, T16b, T20, T20a, T22b, T23b, T25, T25a, T25b, T25c, T26, T27, T29, T30b, T30c, T30d]
 - **location**: `docs/launch`, `infra/k8s/production`, `.github/workflows/release`
 - **description**: Finalize launch checklist, go-live gates, rollback path, on-call readiness, and production release execution.
-- **validation**: Go-live rehearsal achieves 100% rollback success, P1 MTTR runbook drill <= 60 minutes, launch-gate QA artifacts are tied to the exact release-candidate SHA/tag, runtime admission policy verifies signed/attested images, post-restore legal-hold/deletion-attestation checks pass before tenant re-access, and sign-off occurs with zero open P1 defects and zero open High+ security/compliance findings.
+- **validation**: Go-live rehearsal achieves 100% rollback success, P1 MTTR runbook drill <= 60 minutes, launch-gate QA artifacts are tied to the exact release-candidate SHA/tag, runtime admission policy verifies signed/attested images, post-restore legal-hold/deletion-attestation checks pass before tenant re-access, sustained peak-load/soak tests pass with queue backlog and provider rate-limit behavior within SLO error-budget thresholds, emergency external credential-rotation drill is successful, primary/secondary on-call rotation is staffed for the first 30 days, paging drill succeeds across all escalation paths, incident-communications dry-run completes with approved templates, and sign-off occurs with zero open P1 defects and zero open High+ security/compliance findings.
 - **status**: Not Completed
 - **log**:
 - **files edited/created**:
@@ -455,23 +515,25 @@ T30 -> T31
 |------|-------|----------------|
 | 1 | T1, T2, T3, T4 | Immediately |
 | 2 | T2a, T5, T5a, T6, T7 | Security/data-control and platform foundations complete |
-| 3 | T4a, T8 | IAM runtime and GitOps policy prerequisites complete |
-| 4 | T9, T10, T28a | API/web skeleton and early runbook draft prerequisites complete |
+| 3 | T4a, T8 | IAM contract/stub and GitOps policy prerequisites complete |
+| 4 | T4b, T9, T10, T28a | IAM runtime provisioning, API/web skeleton, and early runbook draft prerequisites complete |
 | 5 | T11, T18, T25 | Scanner, connector, and baseline observability prerequisites complete |
 | 6 | T12 | Queue-orchestration prerequisites complete |
 | 7 | T13 | Ingestion prerequisites complete |
 | 8 | T14, T15, T16, T21 | Detection/evidence/agent and collector prerequisites complete |
-| 9 | T16a, T19, T22a | Prompt-injection hardening, onboarding, and core compliance prerequisites complete |
-| 10 | T16b, T17 | Model eval/rollback and governed executor prerequisites complete |
+| 9 | T16a, T19, T20a, T22a | Prompt hardening, onboarding, guardrails, and core compliance prerequisites complete |
+| 10 | T16b, T17, T23a, T25a | Model eval/rollback, governed executor, core exports, and core recovery prerequisites complete |
 | 11 | T20 | Scheduling-notifications prerequisites complete |
-| 12 | T24, T26 | Deletion-attestation and billing prerequisites complete |
-| 13 | T22b, T23 | Compliance-link integration and export prerequisites complete |
-| 14 | T25a | Core recovery qualification prerequisites complete |
-| 15 | T25b, T25c | Full-service observability and extended recovery prerequisites complete |
-| 16 | T27, T28 | Full launch-critical test harness and final runbook prerequisites complete |
-| 17 | T29 | QA + final runbook prerequisites complete |
-| 18 | T30 | Beta prerequisites complete |
-| 19 | T31 | Launch gate prerequisites complete |
+| 12 | T24, T26, T30a | Deletion-attestation, billing, and early beta prerequisites complete |
+| 13 | T22b | Compliance-link integration prerequisites complete |
+| 14 | T23b | Attested export prerequisites complete |
+| 15 | T25c | Extended recovery prerequisites complete |
+| 16 | T25b, T28 | Full-service observability and final runbook prerequisites complete |
+| 17 | T27 | Full launch-critical test harness prerequisites complete |
+| 18 | T29 | QA + final runbook prerequisites complete |
+| 19 | T30b | Release-candidate beta prerequisites complete |
+| 20 | T30c, T30d | External pentest and legal launch package prerequisites complete |
+| 21 | T31 | Launch gate prerequisites complete |
 
 ## Testing Strategy
 - Contract tests for APIs, tool schemas, and canonical data models first.
