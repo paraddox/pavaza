@@ -4,7 +4,7 @@
 **Source**: [original-plan.md](/home/soso/pavaza/original-plan.md)
 
 ## Overview
-This second pass reorganizes implementation into strict execution lanes: platform bootstrap, security invariants, schema and isolation foundations, ingestion/detection core, governed actioning, compliance evidence, and launch operations. It is optimized for parallel agents while keeping high-risk controls on the critical path.
+This third pass reorganizes implementation into strict execution lanes: platform bootstrap, security invariants, schema and isolation foundations, ingestion/detection core, governed actioning, compliance evidence, and launch operations. It is optimized for parallel agents while keeping high-risk controls on the critical path. Infrastructure bootstrap is standardized on `vitobotta/hetzner-k3s`, with an explicit minimum development cluster deployed first before scaling to larger environment profiles.
 
 ## Assumptions
 - Repository remains greenfield for implementation code.
@@ -14,6 +14,7 @@ This second pass reorganizes implementation into strict execution lanes: platfor
 
 ## Prerequisites
 - Hetzner Cloud account and DNS domain control.
+- Pinned `hetzner-k3s` CLI release available in CI and operator machines.
 - Container registry and GitHub Actions permissions.
 - Anthropic/OpenAI API keys, Stripe test account, SMTP provider.
 - Access to Keycloak and Vault deployment credentials.
@@ -35,12 +36,14 @@ This second pass reorganizes implementation into strict execution lanes: platfor
 - OpenTelemetry collector and OTLP exporter patterns (`/websites/opentelemetry_io`)
 - Stripe webhook signature verification (`/stripe/stripe-node`)
 - OCSF extension and event mapping structure (`/ocsf/ocsf-schema`)
+- `vitobotta/hetzner-k3s` quick start and cluster configuration reference (`vitobotta/hetzner-k3s`)
 
 ## Dependency Graph
 
 ```text
 T1 -> T7, T9, T10
-T2 -> T2a, T4b, T6, T8, T11, T12, T21, T25, T25a
+T2 -> T2b, T4b, T6, T8, T11, T12, T21, T25, T25a
+T2b -> T2a
 T2a -> T8, T16, T16b, T18, T21, T30a, T31
 T3 -> T2a, T5, T5a, T6, T11, T15, T16, T16a, T21, T28a
 T4 -> T4a, T5, T5a, T9, T10, T16, T17, T18
@@ -101,18 +104,27 @@ T30d -> T31
 
 ### T2: Provision Hetzner + k3s Control Plane
 - **depends_on**: []
-- **location**: `infra/terraform`, `infra/k8s/bootstrap`
-- **description**: Provision network, cluster nodes, ingress, storage classes, and base cluster services for all environments.
-- **validation**: Cluster health green; ingress TLS works; internal service-to-service mTLS (TLS 1.3) is enforced with certificate issuance/rotation tests passing; environment promotion namespaces exist.
+- **location**: `infra/hetzner-k3s`, `infra/k8s/bootstrap`, `docs/infra/hetzner-k3s`
+- **description**: Use `vitobotta/hetzner-k3s` as the provisioning path, with versioned cluster config profiles for dev-minimum and promoted environments; deploy the minimum development footprint first, then promote to larger profiles as later gates complete.
+- **validation**: `hetzner-k3s create` succeeds for dev-minimum profile (1 master, 2 workers, single EU location), kubeconfig generation and node readiness checks pass, ingress TLS works, internal service-to-service mTLS (TLS 1.3) is enforced with certificate issuance/rotation tests passing, and promotion profiles for staging/production are versioned and review-approved.
 - **status**: Not Completed
 - **log**:
 - **files edited/created**:
 
 ### T2a: Implement EU Data Residency and Egress Controls
-- **depends_on**: [T2, T3]
+- **depends_on**: [T2b, T3]
 - **location**: `infra/networking`, `infra/policies`, `docs/compliance/residency`
 - **description**: Enforce EU-only data residency and egress controls (network policies, region-constrained services/storage, and provider egress restrictions) with auditable evidence.
 - **validation**: Residency and egress policy tests pass in staging; audit artifacts prove EU data-path enforcement for all in-scope services.
+- **status**: Not Completed
+- **log**:
+- **files edited/created**:
+
+### T2b: Provision Staging Cluster Profile (hetzner-k3s)
+- **depends_on**: [T2]
+- **location**: `infra/hetzner-k3s`, `docs/infra/hetzner-k3s`
+- **description**: Provision and validate the staging cluster profile with `vitobotta/hetzner-k3s` to establish the first promoted environment after dev-minimum.
+- **validation**: `hetzner-k3s create` succeeds for staging profile, kubeconfig and node readiness checks pass, baseline addons and firewall/network settings are applied, and provisioning evidence is archived for promotion auditing.
 - **status**: Not Completed
 - **log**:
 - **files edited/created**:
@@ -526,10 +538,10 @@ T30d -> T31
 
 | Wave | Tasks | Can Start When |
 |------|-------|----------------|
-| 1 | T1, T2, T3, T4 | Immediately |
-| 2 | T2a, T5, T5a, T6, T7 | Security/data-control and platform foundations complete |
-| 3 | T4a, T8 | IAM contract/stub and GitOps policy prerequisites complete |
-| 4 | T4b, T9, T10, T28a | IAM runtime provisioning, API/web skeleton, and early runbook draft prerequisites complete |
+| 1 | T1, T2, T3, T4 | Immediately (including dev-minimum hetzner-k3s cluster deployment) |
+| 2 | T2b, T5, T5a, T6, T7 | After T1, T2, T3, T4 |
+| 3 | T2a, T4a | After T2b, T3, T4 |
+| 4 | T8, T4b, T9, T10, T28a | After T2a, T4a, T6, T7 |
 | 5 | T11, T18, T25 | Scanner, connector, and baseline observability prerequisites complete |
 | 6 | T12 | Queue-orchestration prerequisites complete |
 | 7 | T13 | Ingestion prerequisites complete |
@@ -547,6 +559,12 @@ T30d -> T31
 | 19 | T30b | Release-candidate beta prerequisites complete |
 | 20 | T30c, T30d | External pentest and legal launch package prerequisites complete |
 | 21 | T31 | Launch gate prerequisites complete |
+
+## Environment Promotion Milestones
+- Dev-minimum environment live: `T2`.
+- Staging profile provisioned and validated: `T2b`.
+- Staging security/compliance baseline enforced before broader staging use: `T2a + T7`.
+- Production profile promotion eligible only after integrated launch-quality gates: `T27 + T30b + T31`.
 
 ## Testing Strategy
 - Contract tests for APIs, tool schemas, and canonical data models first.
@@ -570,4 +588,4 @@ T30d -> T31
 - Mitigation: T26 requires signature verification, idempotency, and ledger reconciliation checks.
 
 - Risk: Operational unpreparedness during incidents.
-- Mitigation: T28a early runbook drafts plus T28 finalization and T29 tabletop validation before public launch.
+- Mitigation: T28a completion/review gates plus T28 finalization and T29 tabletop validation before public launch.
